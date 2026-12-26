@@ -1,0 +1,36 @@
+name: bot
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: bot
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the app (first run only)
+        run: |
+          if [ -f my-bot-app.zip ] && [ -f setup.js ]; then
+            unzip -oq my-bot-app.zip && cp my-bot-app/* . && rm -rf my-bot-app my-bot-app.zip
+            node setup.js && rm setup.js
+            git config user.name bot && git config user.email bot@users.noreply.github.com
+            git add -A && git commit -qm "Set up the app" && git push -q
+          fi
+      - name: Load the saved state
+        run: |
+          mkdir state
+          if git fetch -q --depth 1 origin state; then git show FETCH_HEAD:state.json > state/state.json; fi
+      - run: node cloud.js state/state.json
+      - name: Save the state on its own branch
+        run: |
+          cd state
+          git init -q -b state && git add state.json
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "bot check"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" state
