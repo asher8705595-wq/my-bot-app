@@ -13,6 +13,8 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      done: ${{ steps.done.outputs.at }}
     steps:
       - uses: actions/checkout@v4
       - name: Load the saved state
@@ -30,3 +32,24 @@ jobs:
           git init -q -b state && git add state.json
           git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "bot check"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" state
+      - name: Remember when this check ended
+        id: done
+        if: always()
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+  next:
+    # The environment has a 10 minute wait timer; then this job asks for the next check.
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: every-10-minutes
+    permissions:
+      actions: write
+    steps:
+      - name: Start the next check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DONE: ${{ needs.run.outputs.done }}
+        run: |
+          if [ $(( $(date +%s) - ${DONE:-0} )) -lt 300 ]; then echo "The wait timer is missing, stopping."; exit 1; fi
+          gh workflow run bot.yml --ref main -R "$GITHUB_REPOSITORY"
