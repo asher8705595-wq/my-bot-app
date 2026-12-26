@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>הבוט שלי</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#121412"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="הבוט שלי">
+<link rel="stylesheet" href="style.css"></head><body>
+<header>
+<h1>הבוט שלי</h1><span id="feed" role="status">מתחבר למחירים…</span>
+<span id="cloud"></span>
+<nav id="modes" aria-label="שיטת מסחר"></nav>
+<div class="ctl"><button id="snd" aria-pressed="false">צלילים: כבוי</button><button id="ntf">התראות</button><a id="tv" class="btn" target="_blank" rel="noopener">גרף ב-TradingView</a></div>
+</header>
+<div id="mkts" role="group" aria-label="שווקים"></div>
+<main>
+<section id="bot" aria-label="פעולת הבוט"><div id="state"><div id="status" class="scan">טוען נתונים</div><div id="why"></div></div><div id="slot"></div><ul id="checks"></ul><div id="log"></div></section>
+<section id="right">
+<div id="stats"></div><div id="chart"></div>
+<div id="tabs" role="tablist"><button data-t="trades" role="tab">עסקאות</button><button data-t="bots" role="tab">הבוטים</button><button data-t="prop" role="tab">תיק נוסטרו</button><button data-t="lab" role="tab">מחקר</button><button data-t="set" role="tab">הגדרות</button></div>
+<div id="pane"></div>
+</section></main>
+<footer>כסף מדומה בלבד. התוצאות כוללות עמלה והחלקה של 0.05% לכל צד. ביצועי עבר לא מבטיחים רווח.</footer>
+<script src="charts.js"></script><script src="engine.js"></script><script src="config.js"></script><script src="app.js"></script>
+</body></html>
