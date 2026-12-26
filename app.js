@@ -1,9 +1,10 @@
 "use strict";
 const $=id=>document.getElementById(id),E=Engine;
 const SYMS={BTCUSDT:"ביטקוין",ETHUSDT:"אתריום",SOLUSDT:"סולנה",BNBUSDT:"BNB",XRPUSDT:"XRP"};
-const MN={pro:"מקצועי",ict:"ICT",fast:"מהיר"},TFN={5:"5 דקות",15:"15 דקות",60:"שעה",240:"4 שעות"};
+MODES.all=[...MODES.pro,...MODES.ict];
+const MN={all:"הכול",pro:"עסקאות גדולות",ict:"עסקאות קטנות",fast:"מהיר (ניסיוני)"},TFN={5:"5 דקות",15:"15 דקות",60:"שעה",240:"4 שעות"};
 const store={get(k,d){try{const v=localStorage.getItem("bot."+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("bot."+k,JSON.stringify(v))}catch(e){}}};
-const cfg=Object.assign({start:Math.floor(Date.now()/1e3),risk:45,speed:600,on:["BTCUSDT","ETHUSDT","SOLUSDT"],mode:"pro",sound:false},store.get("cfg",{}));
+const cfg=Object.assign({start:Math.floor(Date.now()/1e3),risk:45,speed:600,on:["BTCUSDT","ETHUSDT","SOLUSDT"],mode:"all",sound:false},store.get("cfg",{}));if(!cfg.v2){cfg.v2=true;cfg.mode="all"}
 const save=()=>store.set("cfg",cfg);save();
 let sym=cfg.on[0],tab="trades",kind="wait",book={},price={},res={},gen=0,ws=null,demoT=null,lastMsg=0,tries=0,step=0,slotI=0,seen=null,chartKey="",lines=[],clock=null,busy=false,labOut=null;
 const now=()=>clock||Date.now()/1e3;
@@ -15,7 +16,7 @@ const shift=t=>t-new Date(t*1e3).getTimezoneOffset()*60;
 const el=(t,a={},...k)=>{const e=document.createElement(t);for(const x in a)x==="cls"?e.className=a[x]:x.startsWith("on")?e[x]=a[x]:e.setAttribute(x,a[x]);e.append(...k);return e};
 const TFS=[...new Set(Object.values(MODES).flat().map(s=>s.tf))];
 const POOL=[...MODES.pro,{id:"rsi",tf:240,p:{lo:20,k:2,exit:"r2",trend:200,be:0}},{id:"fvg",tf:240,p:{exit:"r3",trend:200,kz:0,be:0}}];let cloud=null;
-const team=m=>m==="pro"&&cloud&&cloud.seats&&!cfg.own?cloud.seats.map(q=>({...POOL.find(s=>s.id===q.id),from:q.from,to:q.to})):MODES[m];
+const team=m=>m==="all"?[...team("pro"),...MODES.ict]:m==="pro"&&cloud&&cloud.seats&&!cfg.own?cloud.seats.map(q=>({...POOL.find(s=>s.id===q.id),from:q.from,to:q.to})):MODES[m];
 const slots=m=>team(m).flatMap(s=>cfg.on.map(y=>({...s,sym:y,key:y+s.id+s.tf+(s.from||"")})));
 const label=s=>`${SYMS[s.sym]}, ${E.S[s.id].name}`;
 
@@ -125,24 +126,28 @@ function account(m){const T=trades(m).reverse(),by=new Map();for(const t of T){c
     if(!ok){if(bal>=3000){ok=true;bal=0;floor=-2000;wd=0}}else{if(v>=100)wd++;if(wd>=5&&bal>=2500&&pay<5){bal-=1000;pay++;wd=0}}}
   return{T,bal,floor,ok,pay,wd,bust,today}}
 function head(){
-  $("modes").replaceChildren(...Object.keys(MODES).map(m=>el("button",{"aria-pressed":m===cfg.mode,onclick(){cfg.mode=m;save();step=slotI=0;seen=null;chartKey="";news();log(`עובר לשיטה: ${MN[m]}`,"key");head();draw();all()}},MN[m])));
+  $("modes").replaceChildren(...Object.keys(MN).map(m=>el("button",{"aria-pressed":m===cfg.mode,onclick(){cfg.mode=m;save();step=slotI=0;seen=null;chartKey="";news();log(`עובר לשיטה: ${MN[m]}`,"key");head();draw();all()}},MN[m])));
   $("mkts").replaceChildren(...cfg.on.map(y=>{const o=(res[cfg.mode]||[]).filter(s=>s.sym===y&&s.pos),b=el("button",{"aria-pressed":y===sym,onclick(){sym=y;chartKey="";head();draw()}},SYMS[y],el("span",{cls:"p"},price[y]?fmt(price[y]):"-"));if(o.length)b.append(el("span",{cls:"pos "+(o[0].pos.side>0?"up":"down")},o[0].pos.side>0?"לונג":"שורט"));return b}));
   $("tv").href=`https://www.tradingview.com/chart/?symbol=BINANCE:${sym}&interval=${MODES[cfg.mode][0].tf}`;
 }
 const tbl=(h,rows)=>el("table",{},el("thead",{},el("tr",{},...h.map(x=>el("th",{},x)))),el("tbody",{},...rows.map(r=>el("tr",{},...r.map(x=>el("td",{},x))))));
 const num=(v,t)=>el("span",{cls:"ltr "+(v>0?"up":v<0?"down":"")},t);
-function stats(){const a=account(cfg.mode),op=(res[cfg.mode]||[]).reduce((x,s)=>x+openPnl(s),0),tot=a.T.reduce((x,t)=>x+t.pnl,0),w=a.T.filter(t=>t.pnl>0).length,days=Math.max(0,Math.floor((now()-begin())/86400));
-  $("stats").replaceChildren(...[["רווח/הפסד סגור",usd(tot),tot],["פתוח עכשיו",usd(op),op],["היום",usd(a.today),a.today],["עסקאות",String(a.T.length)],["אחוז רווחיות",a.T.length?Math.round(100*w/a.T.length)+"%":"-"],["ימי ניסיון",String(days)]].map(x=>el("div",{},el("strong",{cls:x[2]>0?"up":x[2]<0?"down":""},x[1]),x[0])))}
+function hero(){const day=m=>{const a=account(m),o=(res[m]||[]).reduce((x,s)=>x+openPnl(s),0);return{t:a.today+o,all:a.T.reduce((x,t)=>x+t.pnl,0)+o,n:a.T.filter(t=>Math.floor(t.xt/86400)===Math.floor(now()/86400)).length,o:(res[m]||[]).filter(s=>s.pos).length}};
+  const x=day(cfg.mode),cl=v=>v>=.005?"up":v<=-.005?"down":"",chip=(n,v,c)=>el("div",{cls:"chip"},n,el("b",{cls:c||""},v)),D=cloud&&cloud.demo;
+  $("hero").replaceChildren(el("div",{cls:"big"},x.t>=.005?"הבוט מרוויח היום":x.t<=-.005?"הבוט מפסיד היום":"היום עוד אין רווח או הפסד",el("strong",{cls:cl(x.t)},usd(x.t))),chip("מתחילת הניסיון",usd(x.all),cl(x.all)),chip("עסקאות היום",x.n+" נסגרו, "+x.o+" פתוחות"),...["pro","ict"].filter(m=>m!==cfg.mode).map(m=>{const d=day(m);return chip(MN[m]+" היום",usd(d.t),cl(d.t))}),
+    D&&D.equity?chip("חשבון דמו Alpaca","$"+fmt(D.equity)+" ("+usd(D.today)+" היום)",cl(D.today)):chip("חשבון דמו",D&&D.error?"שגיאה בחיבור":"עוד לא מחובר"))}
+function stats(){hero();const a=account(cfg.mode),op=(res[cfg.mode]||[]).reduce((x,s)=>x+openPnl(s),0),tot=a.T.reduce((x,t)=>x+t.pnl,0),w=a.T.filter(t=>t.pnl>0).length,days=Math.max(0,Math.floor((now()-begin())/86400));
+  $("stats").replaceChildren(...[["רווח/הפסד סגור",usd(tot),tot],["פתוח עכשיו",usd(op),op],["עסקאות",String(a.T.length)],["אחוז רווחיות",a.T.length?Math.round(100*w/a.T.length)+"%":"-"],["ימי ניסיון",String(days)]].map(x=>el("div",{},el("strong",{cls:x[2]>0?"up":x[2]<0?"down":""},x[1]),x[0])))}
 function pane(){
   const P=$("pane");document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===tab));
-  if(tab==="trades"){const T=trades(cfg.mode).slice(0,100);P.replaceChildren(T.length?tbl(["יציאה","שוק","שיטה","כיוון","כניסה","מחיר יציאה","סיבה","תוצאה"],T.map(t=>[dt(t.xt),SYMS[t.s.sym],E.S[t.s.id].name,t.side>0?"לונג":"שורט",fmt(t.entry),fmt(t.exit),t.why,num(t.pnl,usd(t.pnl))])):el("div",{cls:"pad"},cfg.mode==="pro"?"עוד אין עסקאות סגורות. השיטה המקצועית עובדת על נרות של 4 שעות, אז יכולים לעבור ימים בין כניסות. החיצים האפורים בגרף הם מה שהיא הייתה עושה קודם.":"עוד אין עסקאות סגורות מאז תחילת הניסיון."))}
+  if(tab==="trades"){const T=trades(cfg.mode).slice(0,100);P.replaceChildren(T.length?tbl(["יציאה","שוק","שיטה","כיוון","כניסה","מחיר יציאה","סיבה","תוצאה"],T.map(t=>[dt(t.xt),SYMS[t.s.sym],E.S[t.s.id].name,t.side>0?"לונג":"שורט",fmt(t.entry),fmt(t.exit),t.why,num(t.pnl,usd(t.pnl))])):el("div",{cls:"pad"},cfg.mode!=="fast"?"עוד אין עסקאות סגורות. העסקאות הקטנות עובדות על נרות של 15 דקות ושעה, והגדולות על 4 שעות, אז לפעמים עוברות שעות או ימים בין כניסות. החיצים האפורים בגרף הם מה שהבוט היה עושה קודם.":"עוד אין עסקאות סגורות מאז תחילת הניסיון."))}
   else if(tab==="bots"){const q=cloud&&cloud.seats||[];P.replaceChildren(el("div",{cls:"pad"},el("p",{},"שלושה בוטים עובדים במקביל. בוט שיורד 12R מהשיא שלו יוצא, והבוט הטוב ביותר מהשנה האחרונה נכנס במקומו. אם אין מועמד רווחי, המקום נשאר ריק עד שיימצא.")),q.length?tbl(["מקום","בוט","מצב","התחיל","עסקאות","תוצאה","ירידה מהשיא"],[...q].reverse().sort((a,b)=>!!a.to-!!b.to||a.n-b.n).map(x=>[String(x.n),E.S[x.id].name,x.to?"הוחלף "+dt(x.to):"פעיל",dt(x.from),String(x.n_trades),num(x.R,(x.R>0?"+":"")+x.R+"R"),el("span",{cls:"ltr"},x.dd+"R / 12R")])):el("div",{cls:"pad"},"אין עדיין נתונים מבוט הענן."))}
   else if(tab==="prop"){const a=account(cfg.mode),m=(l,v,p,bad)=>el("div",{cls:"meter"},el("label",{},l,el("span",{cls:"ltr"},v)),el("div",{},(()=>{const i=el("i",{cls:bad?"bad":""});i.style.width=Math.max(0,Math.min(100,p*100))+"%";return i})()));
     P.replaceChildren(el("div",{cls:"pad"},el("p",{},a.bust?`התיק נפסל: ${a.bust}. אפשר להתחיל ניסיון חדש בהגדרות.`:a.ok?`המבחן עבר. משיכות: ${a.pay} מתוך 5.`:"שלב המבחן: צריך להגיע ל-3,000$ בלי לעבור על החוקים."),
       a.ok?m("רווח בתיק",usd(a.bal)+" / $2500",a.bal/2500):m("יעד המבחן",usd(a.bal)+" / $3000",a.bal/3000),m("מרחק מפסילה","$"+Math.max(0,a.bal-a.floor).toFixed(0)+" / $2000",(a.bal-a.floor)/2000,a.bal-a.floor<700),m("הפסד היום","$"+Math.max(0,-a.today).toFixed(0)+" / $1250",-a.today/1250,true),
       a.ok?m("ימי רווח למשיכה הבאה",a.wd+" / 5",a.wd/5):"",el("p",{},"חוקים כלליים לדוגמה בתיק 50,000$. בדוק את החוקים של החברה שלך. החישוב לפי עסקאות סגורות.")))}
-  else if(tab==="lab"){P.replaceChildren(el("div",{cls:"pad"},el("p",{},"כל שיטה כוונה רק על השנים 2018 עד 2022, ואז נבדקה על 2023 עד דצמבר 2026 בלי שינוי. ביטקוין, אחרי עמלות. R הוא הסכום שמסכנים בעסקה אחת."),el("div",{cls:"years"},...YEARS.map(y=>el("div",{},el("b",{cls:y[1]>0?"up":"down"},(y[1]>0?"+":"")+y[1].toFixed(1)+"R"),String(y[0])))),el("p",{},"השורה למעלה: הצוות המקצועי, שנה אחרי שנה."),
-      el("div",{cls:"row"},el("button",{onclick:labRun,...(busy||kind!=="live"?{disabled:""}:{})},busy?"בודק…":`בדיקת הצוות המקצועי על ${SYMS[sym]}`),el("span",{},labOut||""))),
+  else if(tab==="lab"){P.replaceChildren(el("div",{cls:"pad"},el("p",{},"כל שיטה כוונה רק על השנים 2018 עד 2022, ואז נבדקה על 2023 עד דצמבר 2026 בלי שינוי. ביטקוין, אחרי עמלות. R הוא הסכום שמסכנים בעסקה אחת."),el("div",{cls:"years"},...YEARS.map(y=>el("div",{},el("b",{cls:y[1]>0?"up":"down"},(y[1]>0?"+":"")+y[1].toFixed(1)+"R"),String(y[0])))),el("p",{},"השורה למעלה: העסקאות הגדולות, שנה אחרי שנה."),
+      el("div",{cls:"row"},el("button",{onclick:labRun,...(busy||kind!=="live"?{disabled:""}:{})},busy?"בודק…":`בדיקת העסקאות הגדולות על ${SYMS[sym]}`),el("span",{},labOut||""))),
       tbl(["שיטה","נר","2018-2022","2023-2026 (לא נראה)","עסקאות","יחס רווח"],TABLE.map(r=>[E.S[r.id].name,TFN[r.tf],num(r.a,(r.a>0?"+":"")+r.a+"R"),num(r.b,(r.b>0?"+":"")+r.b+"R"),String(r.n),r.pf.toFixed(2)])))}
   else{const inp=el("input",{type:"number",min:10,max:2000,value:cfg.risk,"aria-label":"סיכון לעסקה בדולרים",onchange(e){cfg.risk=Math.max(10,Math.min(2000,+e.target.value||45));save();all()}}),sp=el("select",{"aria-label":"קצב הסריקה",onchange(e){cfg.speed=+e.target.value;save()}},...[[1200,"רגוע"],[600,"רגיל"],[250,"מהיר"]].map(([v,t])=>el("option",{value:v,...(v===cfg.speed?{selected:""}:{})},t)));
     P.replaceChildren(el("div",{cls:"pad"},el("div",{cls:"row"},"סיכון לעסקה ($)",inp,"קצב הסריקה",sp),el("div",{cls:"row"},"שווקים",...Object.keys(SYMS).map(y=>{const c=el("input",{type:"checkbox",onchange(){const n=Object.keys(SYMS).filter(z=>z===y?c.checked:cfg.on.includes(z));if(!n.length){c.checked=true;return}cfg.on=n;if(!n.includes(sym))sym=n[0];save();kind="wait";feed("טוען שווקים…");connect().then(all)}});c.checked=cfg.on.includes(y);return el("label",{},c," ",SYMS[y])})),
