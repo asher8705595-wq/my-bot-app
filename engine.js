@@ -66,5 +66,9 @@ function run(d,id,p,o){
   return{trades:T,pos,ord}}
 function stats(T,a,b){let n=0,w=0,s=0,s2=0,gp=0,gl=0,eq=0,pk=0,dd=0,g=0;for(const x of T)if(x.xt>=a&&x.xt<b){n++;s+=x.R;g+=x.gross;s2+=x.R*x.R;if(x.R>0){w++;gp+=x.R}else gl-=x.R;eq+=x.R;pk=Math.max(pk,eq);dd=Math.max(dd,pk-eq)}
   const m=n?s/n:0,sd=n>1?Math.sqrt(Math.max(1e-12,(s2-n*m*m)/(n-1))):1;return{n,win:n?w/n:0,R:s,gross:g,avg:m,pf:gl?gp/gl:0,dd,t:n>1?m/sd*Math.sqrt(n):0}}
-const api={S,run,stats,make,prep,atr,ema,WARM};if(typeof module!=="undefined")module.exports=api;else root.Engine=api;
+/* Risk cap: crypto moves together, so at most c.max open crypto trades in one direction. Trades from before c.from stay. */
+function cap(slots,c){const ev=[],on=[];for(const s of slots)if(s.g!=="fut")for(const t of[...s.trades,...(s.pos?[s.pos]:[])])ev.push({t,k:s.g+s.id+s.tf+s.sym});
+  ev.sort((a,b)=>a.t.t-b.t.t||(a.k<b.k?-1:a.k>b.k?1:0));
+  for(const{t}of ev){if(t.t>=c.from&&on.filter(o=>o.side===t.side&&(o.xt===undefined||o.xt>=t.t)).length>=c.max)t.skip=true;else on.push(t)}}
+const api={S,run,stats,cap,make,prep,atr,ema,WARM};if(typeof module!=="undefined")module.exports=api;else root.Engine=api;
 })(typeof self!=="undefined"?self:this);

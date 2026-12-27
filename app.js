@@ -1,10 +1,10 @@
 "use strict";
 const $=id=>document.getElementById(id),E=Engine;
-const HLS=GROUPS.fut.syms,SYMS={XYZ100:"נאסד\"ק (MNQ)",GOLD:"זהב (MGC)",SP500:"S&P 500 (MES)",BTCUSDT:"ביטקוין",ETHUSDT:"אתריום",SOLUSDT:"סולנה",BNBUSDT:"BNB",XRPUSDT:"XRP"};
+const HLS=GROUPS.fut.syms,SYMS={XYZ100:"נאסד\"ק (MNQ)",GOLD:"זהב (MGC)",BTCUSDT:"ביטקוין",ETHUSDT:"אתריום",SOLUSDT:"סולנה",BNBUSDT:"BNB",XRPUSDT:"XRP"};
 MODES.all=[...MODES.fut,...MODES.pro,...MODES.ict];
 const MN={all:"הכול",fut:"נאסד\"ק וזהב",pro:"קריפטו גדולות",ict:"קריפטו קטנות"},TFN={5:"5 דקות",15:"15 דקות",60:"שעה",240:"4 שעות"};
 const store={get(k,d){try{const v=localStorage.getItem("bot."+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("bot."+k,JSON.stringify(v))}catch(e){}}};
-const cfg=Object.assign({start:Math.floor(Date.now()/1e3),risk:45,speed:600,on:[...HLS,"BTCUSDT","ETHUSDT","SOLUSDT"],mode:"all",sound:false},store.get("cfg",{}));if(!cfg.v2){cfg.v2=true;cfg.mode="all"}if(!cfg.v3){cfg.v3=true;cfg.mode="all";cfg.on=[...new Set([...HLS,...cfg.on])]}if(!MN[cfg.mode])cfg.mode="all";
+const cfg=Object.assign({start:Math.floor(Date.now()/1e3),risk:45,speed:600,on:[...HLS,"BTCUSDT","ETHUSDT","SOLUSDT"],mode:"all",sound:false},store.get("cfg",{}));if(!cfg.v2){cfg.v2=true;cfg.mode="all"}if(!cfg.v3){cfg.v3=true;cfg.mode="all";cfg.on=[...new Set([...HLS,...cfg.on])]}if(!MN[cfg.mode])cfg.mode="all";cfg.on=cfg.on.filter(y=>SYMS[y]);if(!cfg.on.length)cfg.on=Object.keys(SYMS).slice(0,5);
 const save=()=>store.set("cfg",cfg);save();
 let ws2=null,sym=cfg.on[0],tab="trades",kind="wait",book={},price={},res={},gen=0,ws=null,demoT=null,lastMsg=0,tries=0,step=0,slotI=0,seen=null,chartKey="",lines=[],clock=null,busy=false,labOut=null;
 const now=()=>clock||Date.now()/1e3;
@@ -64,7 +64,8 @@ let demoStart=0;const begin=()=>kind==="demo"?demoStart:cfg.start;
 /* ── bot: replays closed candles through the tested engine, so nothing is lost while the app is closed ── */
 function calc(m){const D={},out=[];for(const s of slots(m)){const b=book[s.sym]&&book[s.sym][s.tf];if(!b||b.length<260)continue;const d=D[s.sym+s.tf]??=E.prep(E.make(b));
     const r=E.run(d,s.id,s.p,{from:Math.max(begin(),s.from||0)-s.tf*60,to:s.to,live:true,cost:GROUPS[s.g].cost||.0005});out.push({...s,d,...r,old:null})}return out}
-function recalcAll(){for(const m in MODES)res[m]=calc(m);seen=null;chartKey="";news();draw()}
+function compute(){const a=calc("all");E.cap(a,CAP);for(const s of a){s.trades=s.trades.filter(t=>!t.skip);if(s.pos&&s.pos.skip){s.pos=null;s.blocked=true}}res.all=a;for(const m of["fut","pro","ict"])res[m]=a.filter(s=>s.g===m)}
+function recalcAll(){compute();seen=null;chartKey="";news();draw()}
 const risk$=()=>cfg.risk;
 const trades=m=>(res[m]||[]).flatMap(s=>s.trades.map(t=>({...t,s,pnl:t.R*risk$()}))).sort((a,b)=>b.xt-a.xt);
 const openPnl=s=>s.pos?(price[s.sym]-s.pos.entry)*s.pos.side/s.pos.d*s.pos.sc*risk$():0;
@@ -83,6 +84,7 @@ function feed(t,c){$("feed").textContent=t;$("feed").className=c||""}
 
 /* ── what the bot is looking at, step by step ── */
 function look(s){const d=s.d,i=d.n-1,p=price[s.sym],A=E.atr(d)[i-1],C=[];
+  if(s.blocked)C.push(["מגבלת סיכון: כבר יש "+CAP.max+" עסקאות באותו כיוון","מדלג",false]);
   if(s.pos){const q=s.pos,v=openPnl(s);C.push(["רווח נוכחי",usd(v),v>=0],["מרחק לסטופ",fmt(Math.abs(p-q.stop)),true]);if(q.target)C.push(["מרחק ליעד",fmt(Math.abs(q.target-p)),true]);
     const lock=(q.stop-q.entry)*q.side>=0;C.push(["הסטופ מכסה את הכניסה",lock?"כן":"עוד לא",lock]);return C}
   C.push(["מחיר",fmt(p),true]);
@@ -140,7 +142,7 @@ const num=(v,t)=>el("span",{cls:"ltr "+(v>0?"up":v<0?"down":"")},t);
 function hero(){const day=m=>{const a=account(m),o=(res[m]||[]).reduce((x,s)=>x+openPnl(s),0);return{t:a.today+o,all:a.T.reduce((x,t)=>x+t.pnl,0)+o,n:a.T.filter(t=>Math.floor(t.xt/86400)===Math.floor(now()/86400)).length,o:(res[m]||[]).filter(s=>s.pos).length}};
   const x=day(cfg.mode),cl=v=>v>=.005?"up":v<=-.005?"down":"",chip=(n,v,c)=>el("div",{cls:"chip"},n,el("b",{cls:c||""},v)),D=cloud&&cloud.demo;
   $("hero").replaceChildren(el("div",{cls:"big"},x.t>=.005?"הבוט מרוויח היום":x.t<=-.005?"הבוט מפסיד היום":"היום עוד אין רווח או הפסד",el("strong",{cls:cl(x.t)},usd(x.t))),chip("מתחילת הניסיון",usd(x.all),cl(x.all)),chip("עסקאות היום",x.n+" נסגרו, "+x.o+" פתוחות"),...["fut","pro","ict"].filter(m=>m!==cfg.mode).map(m=>{const d=day(m);return chip(MN[m]+" היום",usd(d.t),cl(d.t))}),
-    D&&D.equity?chip("חשבון דמו Alpaca","$"+fmt(D.equity)+" ("+usd(D.today)+" היום)",cl(D.today)):chip("חשבון דמו",D&&D.error?"שגיאה בחיבור":"עוד לא מחובר"))}
+    D&&D.equity?chip("חשבון דמו Alpaca"+(D.stops?", "+D.stops+" סטופים פעילים":""),"$"+fmt(D.equity)+" ("+usd(D.today)+" היום)",cl(D.today)):chip("חשבון דמו",D&&D.error?"שגיאה בחיבור":"עוד לא מחובר"))}
 function stats(){hero();const a=account(cfg.mode),op=(res[cfg.mode]||[]).reduce((x,s)=>x+openPnl(s),0),tot=a.T.reduce((x,t)=>x+t.pnl,0),w=a.T.filter(t=>t.pnl>0).length,days=Math.max(0,Math.floor((now()-begin())/86400));
   $("stats").replaceChildren(...[["רווח/הפסד סגור",usd(tot),tot],["פתוח עכשיו",usd(op),op],["עסקאות",String(a.T.length)],["אחוז רווחיות",a.T.length?Math.round(100*w/a.T.length)+"%":"-"],["ימי ניסיון",String(days)]].map(x=>el("div",{},el("strong",{cls:x[2]>0?"up":x[2]<0?"down":""},x[1]),x[0])))}
 function pane(){
@@ -152,7 +154,7 @@ function pane(){
       a.ok?m("רווח בתיק",usd(a.bal)+" / $2500",a.bal/2500):m("יעד המבחן",usd(a.bal)+" / $3000",a.bal/3000),m("מרחק מפסילה","$"+Math.max(0,a.bal-a.floor).toFixed(0)+" / $2000",(a.bal-a.floor)/2000,a.bal-a.floor<700),m("הפסד היום","$"+Math.max(0,-a.today).toFixed(0)+" / $1250",-a.today/1250,true),
       a.ok?m("ימי רווח למשיכה הבאה",a.wd+" / 5",a.wd/5):"",el("p",{},"חוקים כלליים לדוגמה בתיק 50,000$. בדוק את החוקים של החברה שלך. החישוב לפי עסקאות סגורות.")))}
   else if(tab==="lab"){P.replaceChildren(el("div",{cls:"pad"},el("p",{},"כל שיטה כוונה רק על השנים 2018 עד 2022, ואז נבדקה על 2023 עד דצמבר 2026 בלי שינוי. ביטקוין, אחרי עמלות. R הוא הסכום שמסכנים בעסקה אחת."),el("div",{cls:"years"},...YEARS.map(y=>el("div",{},el("b",{cls:y[1]>0?"up":"down"},(y[1]>0?"+":"")+y[1].toFixed(1)+"R"),String(y[0])))),el("p",{},"השורה למעלה: העסקאות הגדולות, שנה אחרי שנה."),
-      el("p",{},"נאסד\"ק, זהב ו-S&P 500: המחירים מחוזים שנסחרים 24/7 בבורסת Hyperliquid, וקרובים ל-MNQ, MGC ו-MES. מאז יוני 2026 חציית ממוצעים בנר שעה עשתה +15.7R בנאסד\"ק, +15.2R בזהב ובערך -10R ב-S&P 500. התקופה קצרה, וזה עוד לא הוכחה."),el("div",{cls:"row"},el("button",{onclick:labRun,...(busy||kind!=="live"?{disabled:""}:{})},busy?"בודק…":`בדיקת הבוט על ${SYMS[sym]}`),el("span",{},labOut||""))),
+      el("p",{},"נאסד\"ק וזהב: המחירים מחוזים שנסחרים 24/7 בבורסת Hyperliquid, וקרובים ל-MNQ ו-MGC. מיוני עד 26 בדצמבר 2026 חציית ממוצעים בנר שעה עשתה +15.7R בנאסד\"ק ו-+15.2R בזהב. התקופה קצרה, וזה עוד לא הוכחה."),el("p",{},"עמלות: התוצאות בקריפטו מחושבות לפי 0.05% לכל צד. בעמלה של 0.25% העסקאות הקטנות מפסידות והגדולות נשארות רווחיות, ולכן בחשבון הדמו נפתחות רק הגדולות."),el("div",{cls:"row"},el("button",{onclick:labRun,...(busy||kind!=="live"?{disabled:""}:{})},busy?"בודק…":`בדיקת הבוט על ${SYMS[sym]}`),el("span",{},labOut||""))),
       tbl(["שיטה","נר","2018-2022","2023-2026 (לא נראה)","עסקאות","יחס רווח"],TABLE.map(r=>[E.S[r.id].name,TFN[r.tf],num(r.a,(r.a>0?"+":"")+r.a+"R"),num(r.b,(r.b>0?"+":"")+r.b+"R"),String(r.n),r.pf.toFixed(2)])))}
   else{const inp=el("input",{type:"number",min:10,max:2000,value:cfg.risk,"aria-label":"סיכון לעסקה בדולרים",onchange(e){cfg.risk=Math.max(10,Math.min(2000,+e.target.value||45));save();all()}}),sp=el("select",{"aria-label":"קצב הסריקה",onchange(e){cfg.speed=+e.target.value;save()}},...[[1200,"רגוע"],[600,"רגיל"],[250,"מהיר"]].map(([v,t])=>el("option",{value:v,...(v===cfg.speed?{selected:""}:{})},t)));
     P.replaceChildren(el("div",{cls:"pad"},el("div",{cls:"row"},"סיכון לעסקה ($)",inp,"קצב הסריקה",sp),el("div",{cls:"row"},"שווקים",...Object.keys(SYMS).map(y=>{const c=el("input",{type:"checkbox",onchange(){const n=Object.keys(SYMS).filter(z=>z===y?c.checked:cfg.on.includes(z));if(!n.length){c.checked=true;return}cfg.on=n;if(!n.includes(sym))sym=n[0];save();kind="wait";feed("טוען שווקים…");connect().then(all)}});c.checked=cfg.on.includes(y);return el("label",{},c," ",SYMS[y])})),
@@ -164,7 +166,7 @@ document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{tab=b.datase
 const sndT=()=>{$("snd").textContent="צלילים: "+(cfg.sound?"פועל":"כבוי");$("snd").setAttribute("aria-pressed",cfg.sound)};
 $("snd").onclick=()=>{cfg.sound=!cfg.sound;save();sndT()};addEventListener("pointerdown",()=>{ac??=new AudioContext();ac.resume()});sndT();
 $("ntf").onclick=async()=>{if(!("Notification"in window)){$("ntf").textContent="אין תמיכה כאן";return}$("ntf").textContent=await Notification.requestPermission()==="granted"?"התראות: פועל":"התראות חסומות"};if("Notification"in window&&Notification.permission==="granted")$("ntf").textContent="התראות: פועל";
-let beat=0;setInterval(()=>{if(kind==="wait")return;res[cfg.mode]=calc(cfg.mode);news();draw();head();stats();if(tab==="trades"||tab==="prop")if(++beat%3===0)pane();if(beat%60===0)for(const m in MODES)if(m!==cfg.mode)res[m]=calc(m)},1000);
+let beat=0;setInterval(()=>{if(kind==="wait")return;compute();news();draw();head();stats();if(tab==="trades"||tab==="prop")if(++beat%3===0)pane();},1000);
 if("serviceWorker"in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").then(r=>setInterval(()=>r.update(),36e5)).catch(()=>{});
 /* The cloud bot runs the same rules on GitHub's servers; every device follows its trial. */
 const CLOUD="https://raw.githubusercontent.com/asher8705595-wq/my-bot-app/state/state.json";
