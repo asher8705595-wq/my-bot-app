@@ -61,7 +61,7 @@ function run(d,id,p,o){
         ord=null}
       else if(i>=ord.till)ord=null;
     }
-    if(!pos&&d.t[i]>=o.from&&(!o.to||d.t[i]<o.to)&&!(o.live&&i===d.n-1)){const q=sig(i);if(q&&(d.c[i]-q.stop)*q.side>0){ord=q;ord.till=i+(q.bars||1)}}
+    if(!pos&&d.t[i]>=o.from&&(!o.to||d.t[i]<o.to)&&!(o.live&&i===d.n-1)){const q=sig(i);if(q&&(!p.side||q.side===p.side)&&(!p.slow||(d.c[i]-ema(d,p.slow)[i])*q.side>0)&&(d.c[i]-q.stop)*q.side>0){ord=q;ord.till=i+(q.bars||1)}}
   }
   return{trades:T,pos,ord}}
 function stats(T,a,b){let n=0,w=0,s=0,s2=0,gp=0,gl=0,eq=0,pk=0,dd=0,g=0;for(const x of T)if(x.xt>=a&&x.xt<b){n++;s+=x.R;g+=x.gross;s2+=x.R*x.R;if(x.R>0){w++;gp+=x.R}else gl-=x.R;eq+=x.R;pk=Math.max(pk,eq);dd=Math.max(dd,pk-eq)}

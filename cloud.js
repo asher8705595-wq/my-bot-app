@@ -60,24 +60,26 @@ async function demo(out,old){
 const H_LAST={};
 (async()=>{
   let old={};try{old=JSON.parse(fs.readFileSync(F,"utf8"))}catch(e){}
-  const now=Math.floor(Date.now()/1e3),start=old.start||now,out={start,checked:now,seats:(old.seats||MODES.pro.map((s,i)=>({n:i+1,id:s.id,from:start,to:null}))).map(q=>({g:"pro",...q})),events:old.events||[],modes:{}},H={};
-  for(const g of["ict","fut"])if(!out.seats.some(q=>q.g===g))MODES[g].forEach((s,i)=>out.seats.push({g,n:i+1,id:s.id,from:now,to:null}));
-  for(const y of SYMS)for(const tf of[240,60,5])H[y+tf]=E.prep(E.make(await history(y,tf,(tf===5?now:Math.min(start,now-365*DAY))-(tf===5?10:700)*tf*60)));
+  const now=Math.floor(Date.now()/1e3),start=old.start||now,out={start,checked:now,seats:(old.seats||MODES.pro.map((s,i)=>({n:i+1,id:s.key||s.id,from:start,to:null}))).map(q=>({g:"pro",...q})),events:old.events||[],modes:{}},H={};
+  for(const g of["ict","fut"])if(!out.seats.some(q=>q.g===g))MODES[g].forEach((s,i)=>out.seats.push({g,n:i+1,id:s.key||s.id,from:now,to:null}));
+  if(!out.seats.some(q=>q.g==="pro"&&q.id.includes("-"))){ // 29 Dec 2026: the old crypto bots stop opening trades, the long and short ones take over
+    for(const q of out.seats)if(q.g!=="fut"&&!q.to)q.to=now;MODES.pro.forEach((s,i)=>out.seats.push({g:"pro",n:i+1,id:s.key,from:now,to:null}));out.events.push({t:now,g:"pro",change:"long and short 4h bots"})}
+  for(const y of SYMS)for(const tf of[240,60,5])H[y+tf]=E.prep(E.make(await history(y,tf,(tf===5?now:Math.min(start,now-365*DAY))-(tf===5?10:tf===240?4000:700)*tf*60)));
   const up={pro:true,ict:true,fut:true};try{for(const y of GROUPS.fut.syms)for(const tf of[240,60])H[y+tf]=E.prep(E.make(await history(y,tf,Math.min(start,now-365*DAY)-700*tf*60)))}catch(e){up.fut=false;console.log("futures prices unavailable",e.message)}
   out.up=up;
   for(const y of SYMS){const d=H[y+5];H_LAST[y]=d.c[d.n-1]}
-  const run=(s,o)=>GS(s.g).flatMap(y=>{const r=E.run(H[y+s.tf],s.id,s.p,{live:true,cost:GROUPS[s.g].cost||.0005,...o});return[{y,s,r}]});
-  const bot=q=>({...GROUPS[q.g].pool.find(s=>s.id===q.id),g:q.g}),all=S=>S.flatMap(x=>x.r.trades).sort((a,b)=>a.xt-b.xt);
+  const run=(s,o)=>GS(s.g).flatMap(y=>{const r=E.run(H[y+s.tf],s.id,s.p,{live:true,cost:s.cost||GROUPS[s.g].cost||.0005,...o});return[{y,s,r}]});
+  const bot=q=>({...GROUPS[q.g].pool.find(s=>(s.key||s.id)===q.id),g:q.g}),all=S=>S.flatMap(x=>x.r.trades).sort((a,b)=>a.xt-b.xt);
   const measure=q=>{let e=0,p=0;const T=all(run(bot(q),{from:q.from-bot(q).tf*60,to:q.to}));for(const t of T){e+=t.R/GS(q.g).length;p=Math.max(p,e)}q.n_trades=T.length;q.R=+e.toFixed(2);q.dd=+(p-e).toFixed(2)};
   for(const q of out.seats)if(up[q.g])measure(q);
   for(const q of out.seats.filter(q=>up[q.g]&&!q.to&&q.dd>=GROUPS[q.g].limit)){q.to=now;out.events.push({t:now,g:q.g,n:q.n,out:q.id})}
   for(const g in GROUPS)if(up[g])for(let n=1;n<=GROUPS[g].seats;n++){if(out.seats.some(q=>q.g===g&&q.n===n&&!q.to))continue; // empty seat: best tested bot of the last year, or wait
-    const c=GROUPS[g].pool.filter(s=>!out.seats.some(q=>q.g===g&&q.id===s.id&&(!q.to||q.to+REST>now))).map(s=>[E.stats(all(run({...s,g},{})),now-365*DAY,now),s]).filter(([z])=>z.n>=8&&z.R>0).sort((a,b)=>b[0].t-a[0].t)[0];
-    if(c){const q={g,n,id:c[1].id,from:now,to:null};measure(q);out.seats.push(q);out.events.push({t:now,g,n,in:q.id})}}
+    const c=GROUPS[g].pool.filter(s=>(g==="fut"||s.key)&&!out.seats.some(q=>q.g===g&&q.id===(s.key||s.id)&&(!q.to||q.to+REST>now))).map(s=>[E.stats(all(run({...s,g},{})),now-365*DAY,now),s]).filter(([z])=>z.n>=8&&z.R>0).sort((a,b)=>b[0].t-a[0].t)[0];
+    if(c){const q={g,n,id:c[1].key||c[1].id,from:now,to:null};measure(q);out.seats.push(q);out.events.push({t:now,g,n,in:q.id})}}
   const RUNS=out.seats.filter(q=>up[q.g]).flatMap(q=>run(bot(q),{from:q.from-bot(q).tf*60,to:q.to}).map(x=>({...x,g:q.g})));
-  E.cap(RUNS.map(({y,s,r,g})=>({g,sym:y,id:s.id,tf:s.tf,trades:r.trades,pos:r.pos})),CAP);
+  E.cap(RUNS.map(({y,s,r,g})=>({g,sym:y,id:s.key||s.id,tf:s.tf,trades:r.trades,pos:r.pos})),CAP);
   for(const m in MODES){if(!up[m]){if(old.modes&&old.modes[m])out.modes[m]=old.modes[m];continue}const T=[],O=[],runs=RUNS.filter(x=>x.g===m);
-    for(const{y,s,r}of runs){const k={sym:y,id:s.id,tf:s.tf};for(const t of r.trades)if(!t.skip)T.push({...k,side:t.side,t:t.t,entry:t.entry,xt:t.xt,exit:t.exit,why:t.why,pnl:+(t.R*RISK).toFixed(2)});if(r.pos&&!r.pos.skip)O.push({...k,qty:+(RISK*r.pos.sc/r.pos.d).toPrecision(6),side:r.pos.side,t:r.pos.t,entry:r.pos.entry,stop:r.pos.stop})}
+    for(const{y,s,r}of runs){const k={sym:y,id:s.key||s.id,tf:s.tf};for(const t of r.trades)if(!t.skip)T.push({...k,side:t.side,t:t.t,entry:t.entry,xt:t.xt,exit:t.exit,why:t.why,pnl:+(t.R*RISK).toFixed(2)});if(r.pos&&!r.pos.skip)O.push({...k,qty:+(RISK*r.pos.sc/r.pos.d).toPrecision(6),side:r.pos.side,t:r.pos.t,entry:r.pos.entry,stop:r.pos.stop})}
     T.sort((a,b)=>a.xt-b.xt);out.modes[m]={closed:T.length,wins:T.filter(t=>t.pnl>0).length,pnl:+T.reduce((a,t)=>a+t.pnl,0).toFixed(2),open:O,trades:T.slice(-200)}}
   await demo(out,old);
   fs.writeFileSync(F,JSON.stringify(out,null,1));for(const m in out.modes)console.log(m,out.modes[m].closed,out.modes[m].pnl,"open",out.modes[m].open.length);console.log(JSON.stringify(out.seats),JSON.stringify(out.events));
